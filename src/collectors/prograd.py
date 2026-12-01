@@ -56,17 +56,26 @@ def _score_year(text: str, url: str) -> tuple[int, int]:
     return (max(years) if years else 0, 0)
 
 
+def _selecionar_melhor_url_oferta(links: list[tuple[str, str]]) -> Optional[str]:
+    candidatos = []
+    for text, url in links:
+        low = f"{text} {url}".lower()
+        if ".pdf" not in low:
+            continue
+        if any(k in low for k in ("orienta", "resoluc", "resoluo", "ato_decis", "calendario", "maes", "trancamento")):
+            continue
+        if "ofert" in low or "turma" in low:
+            bonus = 2 if "turmas_ofertadas" in low else (1 if "ofert" in low else 0)
+            candidatos.append(((*_score_year(text, url), bonus), text, url))
+    candidatos.sort(key=lambda x: x[0], reverse=True)
+    return candidatos[0][2] if candidatos else None
+
+
 def descobrir_url_turmas_ofertadas(client: httpx.Client) -> Optional[str]:
     resp = client.get(PROGRAD_URLS["matriculas"], follow_redirects=True)
     resp.raise_for_status()
     links = _extract_links(resp.text, str(resp.url))
-    candidatos = []
-    for text, url in links:
-        low = f"{text} {url}".lower()
-        if ".pdf" in low and ("ofert" in low or "turma" in low or "matricula" in low):
-            candidatos.append((_score_year(text, url), text, url))
-    candidatos.sort(key=lambda x: x[0], reverse=True)
-    return candidatos[0][2] if candidatos else None
+    return _selecionar_melhor_url_oferta(links)
 
 
 def descobrir_url_catalogo(client: httpx.Client) -> Optional[str]:
@@ -163,7 +172,10 @@ def sincronizar_documentos_publicos(
         else:
             url_oferta = descobrir_url_turmas_ofertadas(client)
             if url_oferta:
-                dest = data_dir / "turmas_ofertadas_atual.pdf"
+                nome_arq = Path(urlparse(url_oferta).path).name or "turmas_ofertadas_atual.pdf"
+                if "turmas_ofertadas" not in nome_arq.lower():
+                    nome_arq = "turmas_ofertadas_atual.pdf"
+                dest = data_dir / nome_arq
                 baixar_arquivo(client, url_oferta, dest)
                 resultado["oferta"] = str(dest)
 

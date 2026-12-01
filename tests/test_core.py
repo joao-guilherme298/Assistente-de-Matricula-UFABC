@@ -249,7 +249,7 @@ def test_api_endpoints_basicos():
 
 def test_collector_allowlist_anti_ssrf():
     import pytest
-    from src.collectors.prograd import _validar_url_ufabc
+    from src.collectors.prograd import _selecionar_melhor_url_oferta, _validar_url_ufabc
 
     assert _validar_url_ufabc("https://prograd.ufabc.edu.br/pdf/oferta.pdf").startswith("https://")
     assert _validar_url_ufabc("https://www.ufabc.edu.br/images/ppc.pdf").startswith("https://")
@@ -262,3 +262,10 @@ def test_collector_allowlist_anti_ssrf():
     ]:
         with pytest.raises(ValueError):
             _validar_url_ufabc(url_ruim)
+
+    # Garantir que o coletor nunca escolha orientacoes.pdf no lugar de turmas_ofertadas.pdf
+    links_mock = [
+        ("Orientações para as matrículas", "https://prograd.ufabc.edu.br/pdf/matricula_disciplinas_2027_1_orientacoes.pdf"),
+        ("PDF", "https://prograd.ufabc.edu.br/pdf/matriculas_2027_1_turmas_ofertadas.pdf"),
+    ]
+    assert _selecionar_melhor_url_oferta(links_mock) == "https://prograd.ufabc.edu.br/pdf/matriculas_2027_1_turmas_ofertadas.pdf"
