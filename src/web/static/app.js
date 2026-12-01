@@ -414,8 +414,9 @@ function renderGradeSemanal() {
             const sem = hr.semanalidade === "quinzenal_1" ? " • Q1" : hr.semanalidade === "quinzenal_2" ? " • Q2" : "";
             const qClass = hr.semanalidade === "quinzenal_1" ? " q1" : hr.semanalidade === "quinzenal_2" ? " q2" : "";
             const tipo = hr.tipo === "pratica" ? "P" : "T";
+            const turmaTag = t.turma ? ` (${escapeHtml(t.turma)})` : "";
             blocos.push(
-              `<div class="slot-block${qClass}" style="background:${corPorId.get(t.id)}" title="${t.disciplina} (${hr.inicio}-${hr.fim}${sem})">${t.disciplina.slice(0, 18)}${t.disciplina.length > 18 ? "…" : ""} [${tipo}${sem}]</div>`
+              `<div class="slot-block${qClass}" style="background:${corPorId.get(t.id)}" title="${escapeHtml(t.disciplina)}${turmaTag} (${escapeHtml(hr.inicio)}-${escapeHtml(hr.fim)}${sem})">${escapeHtml(t.disciplina.slice(0, 16))}${t.disciplina.length > 16 ? "…" : ""}${turmaTag} [${tipo}${sem}]</div>`
             );
           }
         }

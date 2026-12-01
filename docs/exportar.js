@@ -122,15 +122,32 @@ function roundRect(ctx, x, y, w, h, r) {
 
 /**
  * Renderiza a grade semanal em alta resolução via Canvas e baixa como PNG.
+ * Se semanaVisual === "todas" e houver aulas quinzenais, desenha DOIS calendários
+ * (Quinzenal I e Quinzenal II) na mesma imagem.
  */
 export function exportarGradePNG(turmas, planoNome = "A", cursoNome = "UFABC", semanaVisual = "todas") {
-  const horarioVisivel = (h) =>
-    semanaVisual === "todas" || h.semanalidade === "semanal" || h.semanalidade === semanaVisual;
+  const temQuinzenal = turmas.some((t) =>
+    (t.horarios || []).some((h) => h.semanalidade === "quinzenal_1" || h.semanalidade === "quinzenal_2")
+  );
+
+  // Definir quais painéis de semana serão desenhados na imagem
+  let paineis;
+  if (semanaVisual === "quinzenal_1") {
+    paineis = [{ filtro: "quinzenal_1", titulo: "Semana Quinzenal I" }];
+  } else if (semanaVisual === "quinzenal_2") {
+    paineis = [{ filtro: "quinzenal_2", titulo: "Semana Quinzenal II" }];
+  } else if (temQuinzenal) {
+    paineis = [
+      { filtro: "quinzenal_1", titulo: "Semana Quinzenal I (semanais + Q1)" },
+      { filtro: "quinzenal_2", titulo: "Semana Quinzenal II (semanais + Q2)" },
+    ];
+  } else {
+    paineis = [{ filtro: "todas", titulo: "Grade Semanal" }];
+  }
 
   const horasUsadas = [];
   for (const t of turmas) {
     for (const h of t.horarios || []) {
-      if (!horarioVisivel(h)) continue;
       horasUsadas.push(Math.floor(horaParaFloat(h.inicio)), Math.ceil(horaParaFloat(h.fim)));
     }
   }
@@ -143,6 +160,8 @@ export function exportarGradePNG(turmas, planoNome = "A", cursoNome = "UFABC", s
       ? " — Quinzenal I"
       : semanaVisual === "quinzenal_2"
       ? " — Quinzenal II"
+      : temQuinzenal
+      ? " — Quinzenal I & II"
       : "";
   const semanaArquivo =
     semanaVisual === "quinzenal_1" ? "_Q1" : semanaVisual === "quinzenal_2" ? "_Q2" : "";
@@ -153,9 +172,14 @@ export function exportarGradePNG(turmas, planoNome = "A", cursoNome = "UFABC", s
   const colHoraW = 74;
   const colDiaW = (W - colHoraW - 32) / 6;
   const rowH = 44;
-  const tableTop = headerH + 34;
+  const panelTitleH = 26;
+  const dayHeaderH = 34;
   const tableH = totalHoras * rowH;
-  const legendTop = tableTop + tableH + 24;
+  const panelGap = 24;
+  const panelBlockH = panelTitleH + dayHeaderH + tableH;
+
+  const totalPaineisH = paineis.length * panelBlockH + (paineis.length - 1) * panelGap;
+  const legendTop = headerH + totalPaineisH + 24;
   const legendH = Math.max(44, turmas.length * 24 + 28);
   const H = legendTop + legendH + 24;
 
@@ -169,7 +193,7 @@ export function exportarGradePNG(turmas, planoNome = "A", cursoNome = "UFABC", s
   ctx.fillStyle = "#0f172a";
   ctx.fillRect(0, 0, W, H);
 
-  // Cabeçalho
+  // Cabeçalho geral
   const totalCreds = turmas.reduce((acc, t) => acc + (t.creditos || 0), 0);
   ctx.fillStyle = "#f1f5f9";
   ctx.font = "700 22px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
@@ -179,74 +203,97 @@ export function exportarGradePNG(turmas, planoNome = "A", cursoNome = "UFABC", s
   ctx.font = "500 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
   ctx.fillText(`${cursoNome}  •  ${turmas.length} disciplinas  •  ${totalCreds} créditos`, 24, 58);
 
-  // Cabeçalho dos dias
-  ctx.fillStyle = "#1e293b";
-  ctx.fillRect(16, headerH, W - 32, 34);
-  ctx.fillStyle = "#cbd5e1";
-  ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-  ctx.textAlign = "center";
-  DIAS_ORDEM.forEach((diaKey, idx) => {
-    const cx = 16 + colHoraW + idx * colDiaW + colDiaW / 2;
-    ctx.fillText(DIA_INFO[diaKey].label, cx, headerH + 22);
-  });
-
-  // Grade de linhas
-  ctx.strokeStyle = "#334155";
-  ctx.lineWidth = 1;
-  for (let i = 0; i <= totalHoras; i++) {
-    const y = tableTop + i * rowH;
-    ctx.beginPath();
-    ctx.moveTo(16, y);
-    ctx.lineTo(W - 16, y);
-    ctx.stroke();
-
-    if (i < totalHoras) {
-      ctx.fillStyle = "#94a3b8";
-      ctx.font = "500 12px monospace";
-      ctx.textAlign = "right";
-      ctx.fillText(`${String(minHora + i).padStart(2, "0")}:00`, 16 + colHoraW - 10, y + 18);
-    }
-  }
-  for (let d = 0; d <= 6; d++) {
-    const x = 16 + colHoraW + d * colDiaW;
-    ctx.beginPath();
-    ctx.moveTo(x, headerH);
-    ctx.lineTo(x, tableTop + tableH);
-    ctx.stroke();
-  }
-
-  // Blocos de aula
   const corPorId = new Map();
   turmas.forEach((t, idx) => corPorId.set(t.id, CORES[idx % CORES.length]));
 
-  turmas.forEach((t) => {
-    const cor = corPorId.get(t.id);
-    (t.horarios || []).forEach((h) => {
-      if (!horarioVisivel(h)) return;
-      const idxDia = DIAS_ORDEM.indexOf(h.dia);
-      if (idxDia === -1) return;
-      const ini = horaParaFloat(h.inicio);
-      const fim = horaParaFloat(h.fim);
-      const x = 16 + colHoraW + idxDia * colDiaW + 4;
-      const y = tableTop + (ini - minHora) * rowH + 3;
-      const bw = colDiaW - 8;
-      const bh = Math.max(24, (fim - ini) * rowH - 6);
+  // Desenhar cada painel (1 ou 2 calendários: Q1 e Q2)
+  paineis.forEach((painel, idxP) => {
+    const baseY = headerH + idxP * (panelBlockH + panelGap);
+    const dayHeaderY = baseY + panelTitleH;
+    const tableTop = dayHeaderY + dayHeaderH;
 
-      ctx.fillStyle = cor;
-      roundRect(ctx, x, y, bw, bh, 6);
-      ctx.fill();
+    // Título do painel
+    ctx.textAlign = "left";
+    ctx.fillStyle = painel.filtro === "quinzenal_1" ? "#fde047" : painel.filtro === "quinzenal_2" ? "#67e8f9" : "#e2e8f0";
+    ctx.font = "700 14px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+    ctx.fillText(painel.titulo, 20, baseY + 18);
 
-      ctx.fillStyle = "#ffffff";
-      ctx.textAlign = "left";
-      ctx.font = "700 11.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-      const titulo = t.disciplina.length > 22 ? t.disciplina.slice(0, 21) + "…" : t.disciplina;
-      ctx.fillText(titulo, x + 7, y + 16);
+    // Cabeçalho dos dias
+    ctx.fillStyle = "#1e293b";
+    ctx.fillRect(16, dayHeaderY, W - 32, dayHeaderH);
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "600 13px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    DIAS_ORDEM.forEach((diaKey, idx) => {
+      const cx = 16 + colHoraW + idx * colDiaW + colDiaW / 2;
+      ctx.fillText(DIA_INFO[diaKey].label, cx, dayHeaderY + 22);
+    });
 
-      const sem = h.semanalidade === "quinzenal_1" ? " • Q1" : h.semanalidade === "quinzenal_2" ? " • Q2" : "";
-      const tipo = h.tipo === "pratica" ? "Prática" : "Teoria";
-      ctx.font = "500 10.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-      ctx.fillStyle = "rgba(255,255,255,0.88)";
-      ctx.fillText(`${h.inicio}-${h.fim} • ${tipo}${sem}`, x + 7, y + 31);
+    // Linhas horizontais e horas
+    ctx.strokeStyle = "#334155";
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= totalHoras; i++) {
+      const y = tableTop + i * rowH;
+      ctx.beginPath();
+      ctx.moveTo(16, y);
+      ctx.lineTo(W - 16, y);
+      ctx.stroke();
+
+      if (i < totalHoras) {
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "500 12px monospace";
+        ctx.textAlign = "right";
+        ctx.fillText(`${String(minHora + i).padStart(2, "0")}:00`, 16 + colHoraW - 10, y + 18);
+      }
+    }
+    for (let d = 0; d <= 6; d++) {
+      const x = 16 + colHoraW + d * colDiaW;
+      ctx.beginPath();
+      ctx.moveTo(x, dayHeaderY);
+      ctx.lineTo(x, tableTop + tableH);
+      ctx.stroke();
+    }
+
+    // Blocos de aula
+    const visivel = (h) =>
+      painel.filtro === "todas" || h.semanalidade === "semanal" || h.semanalidade === painel.filtro;
+
+    turmas.forEach((t) => {
+      const cor = corPorId.get(t.id);
+      (t.horarios || []).forEach((h) => {
+        if (!visivel(h)) return;
+        const idxDia = DIAS_ORDEM.indexOf(h.dia);
+        if (idxDia === -1) return;
+        const ini = horaParaFloat(h.inicio);
+        const fim = horaParaFloat(h.fim);
+        const x = 16 + colHoraW + idxDia * colDiaW + 4;
+        const y = tableTop + (ini - minHora) * rowH + 3;
+        const bw = colDiaW - 8;
+        const bh = Math.max(24, (fim - ini) * rowH - 6);
+
+        ctx.fillStyle = cor;
+        roundRect(ctx, x, y, bw, bh, 6);
+        ctx.fill();
+
+        // Faixa lateral discreta para aulas quinzenais
+        if (h.semanalidade === "quinzenal_1" || h.semanalidade === "quinzenal_2") {
+          ctx.fillStyle = h.semanalidade === "quinzenal_1" ? "#fde047" : "#67e8f9";
+          ctx.fillRect(x, y + 2, 4, bh - 4);
+        }
+
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "left";
+        ctx.font = "700 11.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+        const titulo = t.disciplina.length > 22 ? t.disciplina.slice(0, 21) + "…" : t.disciplina;
+        ctx.fillText(titulo, x + 8, y + 16);
+
+        const turmaTxt = t.turma ? ` • ${t.turma}` : "";
+        const sem = h.semanalidade === "quinzenal_1" ? " • Q1" : h.semanalidade === "quinzenal_2" ? " • Q2" : "";
+        const tipo = h.tipo === "pratica" ? "Prát." : "Teor.";
+        ctx.font = "500 10.5px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+        ctx.fillStyle = "rgba(255,255,255,0.9)";
+        ctx.fillText(`${h.inicio}-${h.fim}${turmaTxt} • ${tipo}${sem}`, x + 8, y + 31);
+      });
     });
   });
 
@@ -267,9 +314,10 @@ export function exportarGradePNG(turmas, planoNome = "A", cursoNome = "UFABC", s
     ctx.font = "600 12px monospace";
     ctx.fillText(t.id, 44, y);
 
+    const turmaLabel = t.turma ? ` [${t.turma}]` : "";
     ctx.fillStyle = "#94a3b8";
     ctx.font = "500 12px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
-    ctx.fillText(`— ${t.disciplina} (${t.creditos} créd.)`, 185, y);
+    ctx.fillText(`— ${t.disciplina}${turmaLabel} (${t.creditos} créd.)`, 185, y);
   });
 
   canvas.toBlob((blob) => {
